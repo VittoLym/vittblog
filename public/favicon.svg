@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Vitto Journal">
+  <rect width="64" height="64" rx="4" fill="#202522"/>
+  <rect x="4" y="4" width="56" height="56" rx="2" fill="none" stroke="#A47C52" stroke-width="1" stroke-opacity="0.55"/>
+  <path d="M16 17h11v1.5l-3.5 1.1L32 39.5l8.5-19.9-3.5-1.1V17h11v1.5l-3.2 1.1L33.9 46.5h-3.8L19.2 19.6 16 18.5V17Z" fill="#E8E0D0"/>
+  <line x1="22" y1="52" x2="42" y2="52" stroke="#A47C52" stroke-width="1.5"/>
+</svg>

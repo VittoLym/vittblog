@@ -46,20 +46,21 @@ function handleLogout() {
           <RouterLink v-if="isLogged" to="/admin" class="nav-link" active-class="is-active">Panel</RouterLink>
         </nav>
 
-        <!-- Zone 3: Single subtle action (Admin: Write / Reader: Theme switch) -->
+        <!-- Zone 3: Theme toggle (always available) + Admin New entry when logged in -->
         <div class="header-actions">
-          <RouterLink v-if="isLogged" to="/article/new" class="btn-primary desktop-only">
-            New entry
-          </RouterLink>
           <button
-            v-else
             type="button"
             class="theme-toggle desktop-only"
             @click="toggleTheme"
             :aria-label="isDark ? 'Switch to Warm Ivory paper theme' : 'Switch to Charcoal night theme'"
+            :title="isDark ? 'Switch to Warm Ivory' : 'Switch to Charcoal'"
           >
             {{ isDark ? "Ivory" : "Charcoal" }}
           </button>
+
+          <RouterLink v-if="isLogged" to="/article/new" class="btn-primary desktop-only">
+            New entry
+          </RouterLink>
 
           <button
             type="button"

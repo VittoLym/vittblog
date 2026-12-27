@@ -1,4 +1,4 @@
-import atelierHeroImg from "../assets/images/atelier_drafting_plate_1798331592732.jpg"
+import atelierHeroImg from "../assets/images/systems_architect_plate_1798332254272.jpg"
 import codeCraftImg from "../assets/images/cover_code_craft_1798331172908.jpg"
 import systemsDesignImg from "../assets/images/cover_systems_design_1798331173150.jpg"
 import essaysThoughtsImg from "../assets/images/cover_essays_thoughts_1798331173634.jpg"

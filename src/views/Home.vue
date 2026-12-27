@@ -112,11 +112,11 @@ const categoryCounts = computed(() => {
           <div class="plate-frame">
             <img
               :src="EDITORIAL_HERO_IMAGE"
-              alt="Drafting dividers, fountain pen, slate stone and sage linen notebook with geometric sketches on warm ivory paper"
+              alt="Minimalist technical illustration of backend systems architecture, API routing, event queues and distributed database schemas on warm ivory paper"
             />
           </div>
           <figcaption class="plate-caption font-mono">
-            Fig. 01 — The Atelier drafting desk &amp; research notebook
+            Fig. 01 — Systems architecture: routing, event queues &amp; database topology
           </figcaption>
         </figure>
       </div>
