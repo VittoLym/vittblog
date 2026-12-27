@@ -1,37 +1,56 @@
 <!doctype html>
 <html lang="en">
   <head>
-    
-    <link rel="icon" type="image/svg+xml" href="/mate.svg" />
     <meta charset="UTF-8" />
-    <title>Vitt Blog | Desarrollo & Tecnología</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <!-- Fonts -->
-    <link href="https://fonts.googleapis.com/css2?family=Newsreader:wght@200..800&display=swap" rel="stylesheet" />
-    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined" rel="stylesheet" />
+    <link rel="icon" type="image/svg+xml" href="/mate.svg" />
+    <title>Vitto Journal — Engineering, Research &amp; Notes</title>
+
+    <!-- Vitto Journal typography: Playfair Display (headings), Inter (prose & UI), JetBrains Mono (code & metadata) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&display=swap"
+      rel="stylesheet"
+    />
 
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-
-    <meta name="description" content="Vitt’s personal blog about web development, programming, and technology." />
-
-    <meta name="keywords" content="blog, web development, programming, JavaScript, Vue, Backend,Frontend" />
-    <meta name="author" content="Vitt" />
+    <meta
+      name="description"
+      content="A personal engineering research journal by Vitto — extension of The Atelier. Build with intention. Understand with depth. Document the journey."
+    />
+    <meta name="author" content="Vitto" />
 
     <!-- Open Graph -->
-    <meta property="og:title" content="Vitt Blog" />
-    <meta property="og:description" content="Articles about web development and technology." />
+    <meta property="og:title" content="Vitto Journal" />
+    <meta
+      property="og:description"
+      content="Build with intention. Understand with depth. Document the journey."
+    />
     <meta property="og:type" content="website" />
     <meta property="og:image" content="https://res.cloudinary.com/ducssjlkl/image/upload/v1768857399/vittblogIMG.jpg" />
     <meta property="og:url" content="https://vittblog.netlify.app" />
 
-    <!-- Twitter -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Vitt Blog" />
-    <meta name="twitter:description" content="Articles about web development and technology." />
+    <meta name="twitter:title" content="Vitto Journal" />
+    <meta
+      name="twitter:description"
+      content="Build with intention. Understand with depth. Document the journey."
+    />
     <meta name="twitter:image" content="https://res.cloudinary.com/ducssjlkl/image/upload/v1768857399/vittblogIMG.jpg" />
+
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem("vittblog-theme");
+          if (saved === "dark") {
+            document.documentElement.classList.add("dark");
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
-    <div id="app" ></div>
+    <div id="app"></div>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

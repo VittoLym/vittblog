@@ -1,82 +1,127 @@
+<script setup>
+defineProps({
+  count: {
+    type: Number,
+    default: 4
+  },
+  variant: {
+    type: String,
+    default: "list"
+  }
+})
+</script>
+
 <template>
-  <div class="skeleton-card">
-    <div class="skeleton-image"></div>
-    <div class="skeleton-content">
-      <div class="skeleton-line title"></div>
-      <div class="skeleton-line"></div>
-      <div class="skeleton-line short"></div>
+  <div v-if="variant === 'featured'" class="skel-featured" aria-hidden="true">
+    <div class="skel-block skel-featured-img"></div>
+    <div class="skel-featured-copy">
+      <div class="skel-line short"></div>
+      <div class="skel-line h1"></div>
+      <div class="skel-line h1 mid"></div>
+      <div class="skel-line"></div>
+      <div class="skel-line mid"></div>
     </div>
   </div>
-  <div class="skeleton-card">
-    <div class="skeleton-image"></div>
-    <div class="skeleton-content">
-      <div class="skeleton-line title"></div>
-      <div class="skeleton-line"></div>
-      <div class="skeleton-line short"></div>
-    </div>
-  </div>
-  <div class="skeleton-card">
-    <div class="skeleton-image"></div>
-    <div class="skeleton-content">
-      <div class="skeleton-line title"></div>
-      <div class="skeleton-line"></div>
-      <div class="skeleton-line short"></div>
+
+  <div v-else class="skel-list" aria-hidden="true">
+    <div v-for="n in count" :key="n" class="skel-row">
+      <div class="skel-num skel-block"></div>
+      <div class="skel-row-body">
+        <div class="skel-line short"></div>
+        <div class="skel-line title"></div>
+        <div class="skel-line mid"></div>
+      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
-.skeleton-card {
-  background: rgba(255,255,255,.03);
-  border-radius: 16px;
-  padding: 1rem;
-  overflow: hidden;
+.skel-featured {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  gap: 3rem;
+  align-items: center;
+  padding: 2.5rem 0;
+  border-bottom: 1px solid var(--border);
 }
 
-.skeleton-image {
-  height: 160px;
-  border-radius: 12px;
-  margin-bottom: 1rem;
-  background: linear-gradient(
-    90deg,
-    #1a1a1a 25%,
-    #2a2a2a 37%,
-    #1a1a1a 63%
-  );
-  background-size: 400% 100%;
-  animation: shimmer 1.4s infinite;
+.skel-featured-img {
+  aspect-ratio: 4 / 3;
 }
 
-.skeleton-content {
+.skel-featured-copy {
   display: flex;
   flex-direction: column;
-  gap: .6rem;
+  gap: 0.9rem;
 }
 
-.skeleton-line {
-  height: 14px;
-  border-radius: 8px;
-  background: linear-gradient(
-    90deg,
-    #1a1a1a 25%,
-    #2a2a2a 37%,
-    #1a1a1a 63%
-  );
-  background-size: 400% 100%;
-  animation: shimmer 1.4s infinite;
+.skel-list {
+  display: flex;
+  flex-direction: column;
 }
 
-.skeleton-line.title {
+.skel-row {
+  display: grid;
+  grid-template-columns: 56px 1fr;
+  gap: 1.5rem;
+  padding: 1.85rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.skel-num {
+  width: 28px;
+  height: 16px;
+}
+
+.skel-row-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.skel-block,
+.skel-line {
+  background: linear-gradient(90deg, var(--bg-subtle) 25%, var(--bg-elevated) 50%, var(--bg-subtle) 75%);
+  background-size: 200% 100%;
+  animation: skel-sweep 1.5s ease-in-out infinite;
+}
+
+.skel-line {
+  height: 13px;
+  width: 100%;
+}
+
+.skel-line.h1 {
+  height: 28px;
+}
+
+.skel-line.title {
+  height: 22px;
   width: 70%;
-  height: 18px;
 }
 
-.skeleton-line.short {
-  width: 40%;
+.skel-line.mid {
+  width: 62%;
 }
 
-@keyframes shimmer {
-  0% { background-position: 100% 0 }
-  100% { background-position: -100% 0 }
+.skel-line.short {
+  width: 28%;
+  height: 11px;
+}
+
+@keyframes skel-sweep {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@media (max-width: 860px) {
+  .skel-featured {
+    grid-template-columns: 1fr;
+    gap: 1.5rem;
+  }
 }
 </style>

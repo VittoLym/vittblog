@@ -1,160 +1,221 @@
 <script setup>
 import { ref } from "vue"
-import { useRouter } from "vue-router"
+import { useRouter, useRoute } from "vue-router"
 import { useHead } from "@vueuse/head"
-import { login } from "../stores/auth"
+import { API_BASE, login } from "../stores/auth.js"
+
+useHead({
+  title: "Author Access — Vitto Journal"
+})
+
+const router = useRouter()
+const route = useRoute()
 
 const username = ref("")
 const password = ref("")
 const error = ref("")
-const router = useRouter()
+const loading = ref(false)
 
 async function onLogin() {
+  error.value = ""
+  if (!username.value.trim() || !password.value) {
+    error.value = "Please enter both username and password."
+    return
+  }
+
+  loading.value = true
   try {
-    const res = await fetch("https://vittblog-backend-1.onrender.com/auth/login", {
+    const res = await fetch(`${API_BASE}/auth/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        username: username.value,
+        username: username.value.trim(),
         password: password.value
       })
     })
 
-    const data = await res.json()
-    if (!res.ok) {
-      error.value = data.error
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || !data?.token) {
+      error.value = data?.error || "Invalid credentials."
       return
     }
 
-    login(data.token)
-    localStorage.setItem("user",username.value)
-    router.push("/")
+    login(data.token, username.value.trim())
+    const redirect = typeof route.query.redirect === "string" ? route.query.redirect : "/admin"
+    router.push(redirect)
   } catch {
-    error.value = "Server error"
+    error.value = "Unable to connect to the server. Please try again."
+  } finally {
+    loading.value = false
   }
 }
-
-useHead({
-  title:  `Login | Vitt Blog`,
-  meta: [
-    {
-      name: "description",
-      content: `Login to see all blogs`
-    }
-  ]
-})
 </script>
+
 <template>
-  <div class="login-page">
-    <form class="login-card" @submit.prevent="onLogin">
-      <h1>Login</h1>
-      <p class="subtitle">Acceso privado</p>
+  <section class="login-page journal-container">
+    <div class="login-frame">
+      <RouterLink to="/" class="back-link font-mono">
+        <span aria-hidden="true">←</span>
+        Return to The Journal
+      </RouterLink>
 
-      <div class="field">
-        <label>Usuario</label>
-        <input v-model="username" placeholder="Usuario" />
-      </div>
+      <header class="login-header">
+        <span class="font-mono login-kicker">Private Access</span>
+        <h1 class="login-title font-display">Author Desk</h1>
+        <p class="login-subtitle">
+          Sign in to draft, revise and manage entries published in Vitto Journal.
+        </p>
+      </header>
 
-      <div class="field">
-        <label>Contraseña</label>
-        <input
-          v-model="password"
-          type="password"
-          placeholder="••••••••"
-        />
-      </div>
+      <form class="login-form" @submit.prevent="onLogin" novalidate>
+        <div class="field">
+          <label for="login-username" class="font-mono">Username</label>
+          <input
+            id="login-username"
+            v-model="username"
+            type="text"
+            autocomplete="username"
+            placeholder="author"
+            :disabled="loading"
+          />
+        </div>
 
-      <p v-if="error" class="error">{{ error }}</p>
+        <div class="field">
+          <label for="login-password" class="font-mono">Password</label>
+          <input
+            id="login-password"
+            v-model="password"
+            type="password"
+            autocomplete="current-password"
+            placeholder="••••••••"
+            :disabled="loading"
+          />
+        </div>
 
-      <button :disabled="loading">
-        {{ loading ? "Ingresando..." : "Ingresar" }}
-      </button>
-    </form>
-  </div>
+        <p v-if="error" class="form-error font-mono" role="alert">{{ error }}</p>
+
+        <button type="submit" class="btn-primary submit-btn" :disabled="loading">
+          {{ loading ? "Signing in…" : "Enter Author Panel" }}
+        </button>
+      </form>
+    </div>
+  </section>
 </template>
 
 <style scoped>
 .login-page {
-  min-height: 100vh;
-  display: grid;
-  place-items: center;
-  color: var(--text);
+  min-height: calc(100vh - var(--header-height) - 220px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-top: 3.5rem;
+  padding-bottom: 3.5rem;
 }
 
-.login-card {
+.login-frame {
   width: 100%;
-  max-width: 380px;
-  padding: 2.5rem;
-  border-radius: 18px;
-  background: rgba(255,255,255,.05);
-  backdrop-filter: blur(12px);
-  box-shadow: 0 40px 80px rgba(0,0,0,.6);
+  max-width: 430px;
+  padding: 2.75rem 2.5rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  background-color: var(--bg-elevated);
 }
 
-h1 {
-  margin: 0;
-  font-size: 1.8rem;
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.76rem;
+  color: var(--muted);
+  margin-bottom: 2rem;
+  transition: color 160ms var(--ease-editorial);
 }
 
-.subtitle {
-  opacity: .6;
+.back-link:hover {
+  color: var(--accent);
+}
+
+.login-header {
   margin-bottom: 2rem;
 }
 
+.login-kicker {
+  display: block;
+  font-size: 0.74rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 0.4rem;
+}
+
+.login-title {
+  margin: 0 0 0.5rem;
+  font-size: 2.1rem;
+  font-weight: 500;
+  line-height: 1.15;
+}
+
+.login-subtitle {
+  margin: 0;
+  font-size: 0.94rem;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
 .field {
-  margin-bottom: 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
 }
 
 label {
-  font-size: .8rem;
-  opacity: .6;
+  font-size: 0.74rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
 }
 
 input {
   width: 100%;
-  margin-top: .3rem;
-  padding: .8rem 1rem;
-  border-radius: 10px;
-  border: none;
-  background: #111;
+  min-height: 44px;
+  padding: 0.65rem 0.85rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  background-color: var(--bg);
   color: var(--text);
-  outline: none;
+  font-size: 0.95rem;
+  transition: border-color 160ms var(--ease-editorial);
 }
 
 input:focus {
-  box-shadow: 0 0 0 2px #7aa2ff;
+  outline: none;
+  border-color: var(--accent);
 }
 
-button {
+.form-error {
+  margin: 0;
+  padding: 0.65rem 0.85rem;
+  border: 1px solid var(--danger-border);
+  background-color: var(--danger-soft);
+  color: var(--danger);
+  font-size: 0.78rem;
+}
+
+.submit-btn {
   width: 100%;
-  margin-top: 1rem;
-  padding: .9rem;
-  border-radius: 12px;
-  border: none;
-  background: linear-gradient(135deg, #7aa2ff, #5f8dff);
-  color: var(--bg);
-  font-weight: 600;
-  cursor: pointer;
+  min-height: 44px;
+  margin-top: 0.35rem;
 }
 
-button:disabled {
-  opacity: .6;
-  cursor: not-allowed;
-}
-
-.error {
-  margin-top: .8rem;
-  color: var(--negative);
-  font-size: .85rem;
-}
-.login-card {
-  animation: fadeUp .6s ease;
-}
-
-@keyframes fadeUp {
-  from {
-    opacity: 0;
-    transform: translateY(20px);
+@media (max-width: 480px) {
+  .login-frame {
+    padding: 2rem 1.4rem;
   }
 }
 </style>

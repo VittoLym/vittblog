@@ -1,373 +1,556 @@
 <script setup>
-import { ref,computed } from "vue"
+import { ref, computed } from "vue"
 import { useRouter } from "vue-router"
 import { useHead } from "@vueuse/head"
-import { refresh_token } from "../stores/auth"
-const title = ref("")
-const titleColor = ref("#ff6b6b")
-const content = ref("")
-const image = ref("https://images.unsplash.com/photo-1517694712202-14dd9538aa97?auto=format&fit=crop&w=400&q=80")
-const date = ref(new Date().toISOString())
-const date_format = ref(date.value.split("T")[0])
-const owner = ref("")
-const loading = ref(false)
-const error = ref("")
-const router = useRouter()
-const imageUrl = ref("")
-
-const showPreview = computed(() => {
-  return imageUrl.value && imageUrl.value.startsWith("http")
-})
+import { API_BASE, refresh_token } from "../stores/auth.js"
+import {
+  JOURNAL_CATEGORIES,
+  estimateReadTime,
+  parseArticleBlocks,
+  getFallbackCover,
+  formatEditorialDate
+} from "../utils/editorial.js"
 
 useHead({
-  title:  "Nuevo | Vitt Blog",
-  meta: [
-    {
-      name: "description",
-      content: "Create Blog | Vitt Blog"
-    }
-  ]
+  title: "New Entry — Vitto Journal"
 })
+
+const router = useRouter()
+
+const title = ref("")
+const category = ref("Engineering")
+const imageUrl = ref("")
+const content = ref("")
+const mode = ref("write")
+const loading = ref(false)
+const error = ref("")
+const previewImgFailed = ref(false)
+
+const categoryOptions = JOURNAL_CATEGORIES.map((c) => c.key)
+
+const wordCount = computed(() => {
+  const clean = content.value.trim()
+  if (!clean) return 0
+  return clean.split(/\s+/).filter(Boolean).length
+})
+
+const readMinutes = computed(() => estimateReadTime(content.value))
+const previewBlocks = computed(() => parseArticleBlocks(content.value))
+const hasValidImage = computed(
+  () => !previewImgFailed.value && /^https?:\/\//.test(imageUrl.value.trim())
+)
+const fallbackCover = getFallbackCover(0)
 
 async function submit() {
   error.value = ""
-
-  if (!title.value || !content.value || !date.value) {
-    error.value = "Todos los campos son obligatorios"
+  if (!title.value.trim() || !content.value.trim()) {
+    error.value = "Title and content are required."
     return
   }
 
   loading.value = true
-  saveArticle()
-}
+  let token = localStorage.getItem("token")
+  if (!token) {
+    router.push("/login")
+    return
+  }
 
-async function saveArticle(){
-    const token = localStorage.getItem("token")
-    if (!token && router.currentRoute.value.meta.requiresAuth) {
-        router.push("/login")
-    }
-    owner.value = localStorage.getItem("user")
-    const res = await fetch("https://vittblog-backend-1.onrender.com/articles",{
+  const owner = localStorage.getItem("user") || "Vitto"
+  const payload = {
+    title: title.value.trim(),
+    content: content.value,
+    category: category.value.trim() || "Notes",
+    date: new Date().toISOString(),
+    owner,
+    image: imageUrl.value.trim()
+  }
+
+  try {
+    let res = await fetch(`${API_BASE}/articles`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${token}`
       },
-      body: JSON.stringify({
-        title: title.value,
-        colorTitle:titleColor.value,
-        content: content.value,
-        date: date.value,
-        owner: owner.value,
-        image: imageUrl.value != '' ? imageUrl.value : image.value,
-      })
+      body: JSON.stringify(payload)
     })
-    
-  if(res.staus == 401){
-    refresh_token()
-  }
-    if(res.status !== 200){
-      const data = await res.json()
-      if(data?.error == 'Invalid token'){
-        error.value = 'Session cerrada. Vuelva a iniciar sesión.'
-        setTimeout(router.push(`/login`),2000)
+
+    if (res.status === 401) {
+      const refreshed = await refresh_token()
+      if (!refreshed) {
+        error.value = "Session expired. Please sign in again."
+        setTimeout(() => router.push("/login"), 1200)
+        return
       }
-      error.value = 'Ha surgido un problema actualizando los datos.'
+      token = refreshed
+      res = await fetch(`${API_BASE}/articles`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify(payload)
+      })
     }
-    else{
-      loading.value = false
-      router.push("/")
+
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}))
+      error.value = data?.error || "Could not publish this entry."
+      return
     }
+
+    router.push("/admin")
+  } catch {
+    error.value = "Connection error while publishing."
+  } finally {
+    loading.value = false
+  }
 }
 </script>
 
 <template>
-  <section class="page">
-    <form class="card" @submit.prevent="submit">
-      <header class="header-new">
-        <h1>✍️ Nuevo artículo</h1>
-        <button type="button" class="cancel" @click="router.back()">
-          x
-        </button>
+  <section class="journal-container editor-page">
+    <form class="editor-shell" @submit.prevent="submit" novalidate>
+      <header class="editor-header">
+        <div class="header-left">
+          <RouterLink to="/admin" class="back-link font-mono">
+            <span aria-hidden="true">←</span>
+            Author Panel
+          </RouterLink>
+          <span class="meta-line">
+            <span>{{ wordCount }} words</span>
+            <span class="meta-sep" aria-hidden="true">/</span>
+            <span>{{ readMinutes }} min read</span>
+          </span>
+        </div>
+
+        <div class="header-right">
+          <div class="mode-tabs" role="tablist" aria-label="Editor mode">
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="mode === 'write'"
+              class="mode-tab font-mono"
+              :class="{ 'is-active': mode === 'write' }"
+              @click="mode = 'write'"
+            >
+              Draft
+            </button>
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="mode === 'preview'"
+              class="mode-tab font-mono"
+              :class="{ 'is-active': mode === 'preview' }"
+              @click="mode = 'preview'"
+            >
+              Preview
+            </button>
+          </div>
+
+          <button type="submit" class="btn-primary" :disabled="loading">
+            {{ loading ? "Publishing…" : "Publish entry" }}
+          </button>
+        </div>
       </header>
-      <div class="field">
-        <label>Título</label>
-        <input v-model="title" placeholder="Título del artículo" class="title-form"/>
-        <input
-          type="color"
-          v-model="titleColor"
-          class="color-picker"
-          title="Elegir color"
-        />
-      </div>
-      <div class="field">
-        <label>Imagen (URL)</label>
-        <input
-          v-model="imageUrl"
-          type="url"
-          placeholder="https://ejemplo.com/imagen.jpg"
-        />
+
+      <p v-if="error" class="error-banner font-mono" role="alert">{{ error }}</p>
+
+      <div v-if="mode === 'write'" class="write-canvas">
+        <div class="title-field">
+          <label for="new-title" class="sr-only">Entry title</label>
+          <input
+            id="new-title"
+            v-model="title"
+            type="text"
+            placeholder="Entry title…"
+            class="title-input font-display"
+          />
+        </div>
+
+        <div class="meta-fields">
+          <div class="field">
+            <label for="new-category" class="font-mono">Discipline</label>
+            <select id="new-category" v-model="category" class="text-input">
+              <option v-for="opt in categoryOptions" :key="opt" :value="opt">{{ opt }}</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="new-image" class="font-mono">Plate image URL (optional)</label>
+            <input
+              id="new-image"
+              v-model="imageUrl"
+              type="url"
+              placeholder="https://…"
+              class="text-input"
+              @input="previewImgFailed = false"
+            />
+          </div>
+        </div>
+
+        <div v-if="hasValidImage" class="plate-preview">
+          <img
+            :src="imageUrl"
+            alt="Plate preview"
+            referrerpolicy="no-referrer"
+            @error="previewImgFailed = true"
+          />
+        </div>
+
+        <div class="body-field">
+          <div class="body-label-row">
+            <label for="new-content" class="font-mono">Manuscript</label>
+            <span class="format-hint font-mono">
+              Supports ## heading, &gt; quote, - list, ```lang code```
+            </span>
+          </div>
+          <textarea
+            id="new-content"
+            v-model="content"
+            rows="16"
+            placeholder="Begin writing on The Desk…"
+            class="body-textarea"
+          ></textarea>
+        </div>
       </div>
 
-      <div v-if="showPreview" class="preview">
-        <span>Previsualización</span>
-        <img
-          :src="imageUrl"
-          alt="Preview"
-          @error="imageUrl = ''"
-        />
-      </div>
-      <div class="field">
-        <label>Contenido</label>
-        <textarea
-          v-model="content"
-          rows="8"
-          placeholder="Escribí tu artículo..."
-        />
-      </div>
+      <div v-else class="preview-canvas">
+        <div class="meta-line">
+          <span class="meta-category">{{ category }}</span>
+          <span class="meta-sep" aria-hidden="true">/</span>
+          <time>{{ formatEditorialDate(new Date().toISOString()) }}</time>
+          <span class="meta-sep" aria-hidden="true">/</span>
+          <span>{{ readMinutes }} min read</span>
+        </div>
 
-      <p v-if="error" class="error">{{ error }}</p>
+        <h1 class="preview-title font-display">
+          {{ title.trim() || "Untitled entry" }}
+        </h1>
 
-      <footer class="actions">
-        <button class="link primary" :disabled="loading">
-          {{ loading ? "Guardando..." : "Publicar" }}
-        </button>
-      </footer>
+        <div class="preview-plate">
+          <img :src="hasValidImage ? imageUrl : fallbackCover" alt="Preview plate" referrerpolicy="no-referrer" />
+        </div>
+
+        <div v-if="previewBlocks.length" class="preview-prose">
+          <template v-for="(block, idx) in previewBlocks" :key="idx">
+            <h2 v-if="block.type === 'h2'" class="prose-h2 font-display">{{ block.text }}</h2>
+            <h3 v-else-if="block.type === 'h3'" class="prose-h3 font-display">{{ block.text }}</h3>
+            <blockquote v-else-if="block.type === 'quote'" class="prose-quote font-display">{{ block.text }}</blockquote>
+            <div v-else-if="block.type === 'code'" class="code-panel">
+              <div class="code-head font-mono">{{ block.lang || "text" }}</div>
+              <pre class="prose-code"><code>{{ block.text }}</code></pre>
+            </div>
+            <ul v-else-if="block.type === 'list'" class="prose-list">
+              <li v-for="(item, i) in block.items" :key="i">{{ item }}</li>
+            </ul>
+            <p v-else class="prose-p">{{ block.text }}</p>
+          </template>
+        </div>
+        <p v-else class="preview-empty">Switch to Draft to compose your entry.</p>
+      </div>
     </form>
   </section>
 </template>
 
 <style scoped>
-.page {
-  height: max-content;
-  display: flex;
-  justify-content: center;
-  padding: 4rem 1rem;
-  color: var(--text);
-  margin-top: 7vh;
-  width: 80vw;
+.editor-page {
+  padding-top: 2.75rem;
+  padding-bottom: 4rem;
 }
 
-.card {
-  width: 100%;
-  padding: 2rem 2.2rem;
-  border-radius: 1rem;
-  background: var(--bg-tr2);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(12px);
-  box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0),
-    inset 0 1px 0 rgba(255, 255, 255, 0.15);
+.editor-shell {
+  max-width: 820px;
+  margin: 0 auto;
 }
 
-.header-new {
+.editor-header {
   display: flex;
-  justify-content: space-between;
+  flex-wrap: wrap;
   align-items: center;
-  margin-bottom: 1.8rem;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-bottom: 1.5rem;
+  border-bottom: 1px solid var(--border-strong);
+  margin-bottom: 2.25rem;
 }
 
-h1 {
-  margin: 0;
-  font-size: 1.6rem;
-  font-weight: 600;
+.header-left {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
 }
 
-.cancel {
-  background: none;
-  border: none;
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.78rem;
   color: var(--muted);
-  cursor: pointer;
-  font-size: .9rem;
-  height: 100%;
-  width: max-content;
-  font-size: 2rem;
-  font-weight: bold;
 }
 
-.cancel:hover {
+.back-link:hover {
+  color: var(--accent);
+}
+
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.mode-tabs {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+}
+
+.mode-tab {
+  min-height: 36px;
+  padding: 0.35rem 0.9rem;
+  font-size: 0.76rem;
+  color: var(--muted);
+  transition: background-color 150ms var(--ease-editorial), color 150ms var(--ease-editorial);
+}
+
+.mode-tab:first-child {
+  border-right: 1px solid var(--border);
+}
+
+.mode-tab.is-active {
+  background-color: var(--bg-elevated);
   color: var(--text);
+}
+
+.error-banner {
+  margin: 0 0 1.5rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--danger-border);
+  background-color: var(--danger-soft);
+  color: var(--danger);
+  font-size: 0.8rem;
+}
+
+.write-canvas {
+  display: flex;
+  flex-direction: column;
+  gap: 1.75rem;
+}
+
+.title-input {
+  width: 100%;
+  padding: 0.45rem 0;
+  border: none;
+  border-bottom: 1px solid var(--border-strong);
+  background: transparent;
+  font-size: clamp(1.9rem, 3.2vw, 2.65rem);
+  font-weight: 500;
+  color: var(--text);
+}
+
+.title-input::placeholder {
+  color: var(--muted);
+  opacity: 0.65;
+}
+
+.title-input:focus {
+  outline: none;
+  border-bottom-color: var(--accent);
+}
+
+.meta-fields {
+  display: grid;
+  grid-template-columns: 1fr 1.6fr;
+  gap: 1.25rem;
 }
 
 .field {
   display: flex;
-  flex-wrap: wrap;
-  margin-bottom: 1.3rem;
-  justify-content: space-between;
+  flex-direction: column;
+  gap: 0.4rem;
 }
 
-  .title-form{
-    width: 95%;
-  }
-  .color-picker{
-  width: 32px;
-  height: 35px;
-  padding: 0;
-  border: none;
-  background: none;
-  cursor: pointer;
-  }
-  .color-picker::-webkit-color-swatch {
-    border-radius: 99px;
-    border: 2px solid rgba(55, 0, 255, 0.473);
-  }
 label {
-  display: block;
-  font-size: .75rem;
-  color: var(--text);
-  margin-bottom: .3rem;
+  font-size: 0.74rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.text-input {
   width: 100%;
-}
-
-input,
-textarea {
-  width: 100%;
-  padding: .7rem .85rem;
-  border-radius: 8px;
-  border: 1px solid #222;
-  background: #0e0e0e;
+  min-height: 42px;
+  padding: 0.55rem 0.85rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  background-color: var(--bg-elevated);
   color: var(--text);
-  font-size: .95rem;
-
+  font-size: 0.94rem;
 }
 
-textarea {
-  resize: vertical;
-}
-
-input:focus,
-textarea:focus {
+.text-input:focus {
   outline: none;
   border-color: var(--accent);
 }
 
-  .preview {
-  margin-top: 1rem;
-  padding: 1rem;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.04);
+.plate-preview {
+  aspect-ratio: 16 / 9;
+  max-height: 300px;
+  border: 1px solid var(--border-strong);
+  padding: 5px;
+  background-color: var(--bg-subtle);
+  overflow: hidden;
 }
 
-.preview span {
-  display: block;
-  font-size: .85rem;
-  opacity: .7;
-  margin-bottom: .5rem;
-}
-
-.preview img {
+.plate-preview img {
   width: 100%;
-  max-height: 260px;
+  height: 100%;
   object-fit: cover;
-  border-radius: 10px;
 }
 
-.actions {
-  margin-top: 1.8rem;
+.body-field {
   display: flex;
-  justify-content: flex-end;
+  flex-direction: column;
+  gap: 0.55rem;
 }
 
-.primary {
-  border: none;
-  padding: .6rem 1.4rem;
-  border-radius: 8px;
-  font-weight: 600;
-  font-size: .9rem;
-  cursor: pointer;
-  width: max-content;
-}
-.link:disabled {
-  opacity: .6;
-  cursor: not-allowed;
+.body-label-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
 }
 
-.error {
-  margin-top: .8rem;
-  color: var(--negative);
-  font-size: .85rem;
+.format-hint {
+  font-size: 0.72rem;
+  color: var(--muted);
 }
-@media (max-width: 768px) {
-  .page {
-    margin-top: 10vh;
-    height: 90%;
-    padding: 2rem ;
+
+.body-textarea {
+  width: 100%;
+  min-height: 420px;
+  padding: 1.25rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  background-color: var(--bg-elevated);
+  color: var(--text);
+  font-size: 1.02rem;
+  line-height: 1.78;
+  resize: vertical;
+}
+
+.body-textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.preview-canvas {
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.preview-title {
+  margin: 0.75rem 0 1.75rem;
+  font-size: clamp(2rem, 3.5vw, 2.85rem);
+  font-weight: 500;
+  line-height: 1.14;
+}
+
+.preview-plate {
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--border-strong);
+  padding: 6px;
+  background-color: var(--bg-subtle);
+  margin-bottom: 2.25rem;
+  overflow: hidden;
+}
+
+.preview-plate img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.preview-prose {
+  font-size: 1.07rem;
+  line-height: 1.78;
+  color: var(--text-secondary);
+}
+
+.prose-p {
+  margin: 0 0 1.5em;
+  white-space: pre-line;
+}
+
+.prose-h2 {
+  margin: 2em 0 0.6em;
+  font-size: 1.6em;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.prose-h3 {
+  margin: 1.75em 0 0.5em;
+  font-size: 1.25em;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.prose-quote {
+  margin: 2em 0;
+  padding: 1.35rem 1rem;
+  border-top: 1px solid var(--accent);
+  border-bottom: 1px solid var(--border-strong);
+  font-size: 1.25em;
+  font-style: italic;
+  text-align: center;
+  color: var(--text);
+}
+
+.code-panel {
+  margin: 1.8em 0;
+  background-color: var(--code-bg);
+  border: 1px solid var(--code-border);
+  overflow: hidden;
+}
+
+.code-head {
+  padding: 0.45rem 1rem;
+  background-color: var(--code-bar);
+  border-bottom: 1px solid var(--code-border);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  color: var(--code-muted);
+}
+
+.prose-code {
+  margin: 0;
+  padding: 1.15rem 1.25rem;
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  color: var(--code-text);
+  overflow-x: auto;
+}
+
+.prose-list {
+  margin: 0 0 1.5em;
+  padding-left: 1.35em;
+}
+
+.preview-empty {
+  color: var(--muted);
+  font-style: italic;
+}
+
+@media (max-width: 680px) {
+  .meta-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .header-right {
     width: 100%;
-  }
-
-  .card {
-    padding: 1.4rem 1.2rem;
-    border-radius: 45px;
-    display: flex;
-    height: max-content;
-    flex-direction: column;
-    justify-content: start;
-  }
-
-  .header {
-    flex-direction: row;
-    align-items: center;
-    gap: .6rem;
     justify-content: space-between;
-    padding: .5rem 0;
-  }
-
-  h1 {
-    font-size: 1.2rem;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .cancel {
-    align-self: center;
-    font-size: .85rem;
-    height: 100%;
-  }
-
-  label {
-    font-size: .7rem;
-  }
-  .field{
-    align-items: center;
-    justify-content: space-between;
-  }
-  .title-form{
-    width: 85%;
-  }
-  .color-picker{
-  width: 32px;
-  height: 35px;
-  padding: 0;
-  border: none;
-  background: none;
-  cursor: pointer;
-  }
-  input,
-  textarea {
-    font-size: .9rem;
-    padding: .65rem .75rem;
-  }
-  .preview{
-    margin: 0;
-  }
-  .preview img {
-    max-height: 200px;
-  }
-
-  .actions {
-    justify-content: center;
-    padding-top: 0;
-    margin-bottom: .5rem;
-  }
-
-  .primary {
-    width: 100%;
-    padding: .75rem;
-    font-size: .95rem;
-    color: var(--text);
-    border-radius: 45px;
   }
 }
-
 </style>

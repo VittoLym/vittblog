@@ -1,380 +1,378 @@
 <script setup>
-import { ref, onMounted,computed } from "vue"
+import { ref, computed, onMounted, watch } from "vue"
+import { useRoute, useRouter } from "vue-router"
 import { useHead } from "@vueuse/head"
-import BlogCard from "../components/BlogCard.vue"
-import { refresh_token } from "../stores/auth"
-import { useRouter, useRoute } from "vue-router"
+import { API_BASE, isLogged } from "../stores/auth.js"
 import RecentsBlogs from "../components/RecentsBlogs.vue"
 import SkeletonBlog from "../components/SkeletonBlog.vue"
-const router = useRouter()
-const route = useRoute()
-const articles = ref([])
-const loading = ref(true)
-const error = ref(null)
-const isError = ref(null)
-const isAdmin = computed(() => {
-  return !!localStorage.getItem("token")
-})
-function goNew() {
-  router.push("/article/new")
-}
+import { JOURNAL_CATEGORIES, normalizeCategory } from "../utils/editorial.js"
+
 useHead({
-  title:  `Blogs | Vitt Blogs`,
+  title: "The Library — Vitto Journal",
   meta: [
     {
       name: "description",
-      content: `Look all Blogs`
+      content: "Complete chronological index of essays, technical studies and notes."
     }
   ]
 })
-onMounted(async () => {
+
+const route = useRoute()
+const router = useRouter()
+
+const articles = ref([])
+const loading = ref(true)
+const error = ref("")
+const searchQuery = ref("")
+const activeCategory = ref(typeof route.query.category === "string" ? route.query.category : "All")
+const showThumbnails = ref(true)
+
+watch(
+  () => route.query.category,
+  (cat) => {
+    activeCategory.value = typeof cat === "string" && cat ? cat : "All"
+  }
+)
+
+function selectCategory(cat) {
+  activeCategory.value = cat
+  router.replace({
+    path: "/blogs",
+    query: cat === "All" ? {} : { category: cat }
+  })
+}
+
+async function loadArticles() {
+  loading.value = true
+  error.value = ""
   try {
-    const res = await fetch("https://vittblog-backend-1.onrender.com/articles")
-    articles.value = await res.json()
-  } catch (err) {
-    err.value = "Error cargando artículos"
+    const res = await fetch(`${API_BASE}/articles`)
+    if (!res.ok) throw new Error("Unable to load library.")
+    const data = await res.json()
+    articles.value = Array.isArray(data)
+      ? [...data].sort((a, b) => {
+          const da = new Date(a.created_at || a.date || 0).getTime()
+          const db = new Date(b.created_at || b.date || 0).getTime()
+          return db - da
+        })
+      : []
+  } catch {
+    error.value = "Could not load the library right now. Please try again."
   } finally {
     loading.value = false
   }
+}
+
+onMounted(loadArticles)
+
+const filterCategories = computed(() => {
+  const base = JOURNAL_CATEGORIES.map((c) => c.key)
+  const extra = new Set()
+  for (const item of articles.value) {
+    const cat = normalizeCategory(item.category)
+    if (!base.some((b) => b.toLowerCase() === cat.toLowerCase())) {
+      extra.add(cat)
+    }
+  }
+  return ["All", ...base, ...Array.from(extra)]
 })
 
-function editArticle(article) {
-  router.push(`/article/edit/${article.id}`)
-}
+const filteredArticles = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+  const active = activeCategory.value.toLowerCase()
 
-async function deleteArticle(id) {
-  const token = localStorage.getItem("token")
-  const res = await fetch(`https://vittblog-backend-1.onrender.com/articles/${id}`, {
-    method: "DELETE",
-    headers: {
-      "Authorization": `Bearer ${token}`
-    }
+  return articles.value.filter((item) => {
+    const cat = normalizeCategory(item.category)
+    const matchesCat = active === "all" || cat.toLowerCase() === active
+    if (!matchesCat) return false
+    if (!q) return true
+    const title = String(item.title || "").toLowerCase()
+    const content = String(item.content || "").toLowerCase()
+    return title.includes(q) || content.includes(q) || cat.toLowerCase().includes(q)
   })
-  if(res.staus == 401){
-    refresh_token()
-  }
-  if(res.status !== 200){
-    isError.value = {
-      id: id,
-      message: "No esta autorizado para realizar eso."
-    }
-    return
-  }
-  articles.value = articles.value.filter(a => a.id !== id)
-  router.push(`${route.path}`)
-}
+})
 
+function resetFilters() {
+  searchQuery.value = ""
+  selectCategory("All")
+}
 </script>
+
 <template>
-  <section class="container">
-    <header class="header-blogs">
-      <div class="header-container">
-        <div>
-          <span class="mono-label">Actualizaciones en vivo</span>
-          <h2>Tendencia</h2>
-        </div>
-          <a class="mono-label " href="#Blogs">
-              Ver Blogs
-              <span class="material-symbols-outlined text-xs transition-transform group-hover:translate-x-0.5">chevron_right</span>
-          </a>
+  <section class="journal-container library-page">
+    <header class="library-header">
+      <div class="header-copy">
+        <span class="font-mono section-kicker">Archive Index</span>
+        <h1 class="library-title font-display">The Library</h1>
+        <p class="library-subtitle">
+          Essays, engineering records and notes arranged in chronological sequence.
+          <span v-if="!loading && !error" class="font-mono tabular-nums count-inline">
+            — {{ filteredArticles.length }} of {{ articles.length }}
+          </span>
+        </p>
       </div>
+
+      <RouterLink v-if="isLogged" to="/admin" class="editorial-link">
+        Author panel
+        <span aria-hidden="true">→</span>
+      </RouterLink>
     </header>
-    <div v-if="loading" class="grid">
-      <SkeletonBlog/>
-    </div>
-    <p v-else-if="error" class="status error">{{ error }}</p>
-    <div v-else-if="articles.length === 0" class="empty">
-      <h2>📭 No hay artículos todavía</h2>
-      <p>Estoy escribiendo algo bueno…</p>
-      <button v-if="isAdmin" class="new big" @click="goNew">
-        Crear primer artículo
-      </button>
-    </div>
-    <div v-else class="grid" id="posts">
-      <BlogCard
-        v-for="article in articles.slice(0,3)"
-        :key="article.id"
-        :article="article"
-        :isError="isError"
-        @edit="editArticle"
-        @delete="deleteArticle"
-        />
-    </div>
-    <section class="articles-section">
-      <div class="section-header">
-        <div>
-          <span class="label">Nuevos Blogs</span>
-          <h2>Blogs Recientes</h2>
+
+    <!-- Editorial Filter Toolbar -->
+    <div v-if="!loading && !error" class="filter-bar">
+      <nav class="category-tabs" role="tablist" aria-label="Filter by discipline">
+        <button
+          v-for="cat in filterCategories"
+          :key="cat"
+          type="button"
+          role="tab"
+          :aria-selected="activeCategory.toLowerCase() === cat.toLowerCase()"
+          class="cat-tab"
+          :class="{ 'is-active': activeCategory.toLowerCase() === cat.toLowerCase() }"
+          @click="selectCategory(cat)"
+        >
+          {{ cat }}
+        </button>
+      </nav>
+
+      <div class="toolbar-right">
+        <div class="search-wrap">
+          <label for="library-search" class="sr-only">Search library</label>
+          <input
+            id="library-search"
+            v-model="searchQuery"
+            type="search"
+            placeholder="Search archive…"
+            class="search-input font-mono"
+          />
         </div>
-        <button class="icon-button">
-          <span class="material-symbols-outlined">tune</span>
+
+        <button
+          type="button"
+          class="view-toggle font-mono"
+          @click="showThumbnails = !showThumbnails"
+          :aria-pressed="showThumbnails"
+        >
+          {{ showThumbnails ? "Hide plates" : "Show plates" }}
         </button>
       </div>
-      <div class="articles-grid" id="Blogs">
-        <RecentsBlogs 
-        v-for="article in articles"
+    </div>
+
+    <div v-if="loading">
+      <SkeletonBlog :count="5" variant="list" />
+    </div>
+
+    <div v-else-if="error" class="state-box">
+      <h2 class="font-display state-title">Unable to reach archive</h2>
+      <p class="state-copy">{{ error }}</p>
+      <button type="button" class="btn-secondary" @click="loadArticles">
+        Retry
+      </button>
+    </div>
+
+    <div v-else-if="articles.length === 0" class="state-box">
+      <h2 class="font-display state-title">No entries published yet</h2>
+      <p class="state-copy">Published research notes and essays will appear here.</p>
+    </div>
+
+    <div v-else-if="filteredArticles.length === 0" class="state-box">
+      <h2 class="font-display state-title">No matching entries</h2>
+      <p class="state-copy">Try adjusting the discipline filter or search term.</p>
+      <button type="button" class="btn-secondary" @click="resetFilters">
+        Clear filters
+      </button>
+    </div>
+
+    <div v-else class="library-list">
+      <RecentsBlogs
+        v-for="(article, idx) in filteredArticles"
         :key="article.id"
         :article="article"
-        :isError="isError"
-        />
-      </div>
-      <div class="footer">
-        <button class="load-more">ver Más Blogs</button>
-      </div>
-    </section>
+        :index="idx"
+        :show-image="showThumbnails"
+      />
+    </div>
   </section>
 </template>
 
 <style scoped>
-.container {
-  margin-top: 7.5rem;
+.library-page {
+  padding-top: 3.75rem;
+  padding-bottom: 3rem;
 }
 
-.grid {
-  display: grid;
-  gap: 1.5vw;
-  grid-template-columns: repeat(2, 1fr);
-  width: 80vw;
-  position: relative;
-  overflow: hidden;
-  margin: 2rem 0 ;
-}
-.grid > :nth-child(3n + 2) {
-  width: 49.5vw;
-  margin: 0;
-}
-.grid > :nth-child(3n + 3) {
-  width: 29vw;
-  margin: 0;
-}
-.grid > :nth-child(3n + 1) {
-  grid-column: 1 / -1;
-  width: 80vw;
-  margin: 0;
-}
-.status {
-  opacity: 0.7;
-}
-
-.error {
-  color: var(--negative);
-}
-
-.empty {
-  text-align: center;
-  margin-top: 4rem;
-  opacity: 0.8;
-}
-.header-blogs {
+.library-header {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-direction: column;
-  width: 80vw;
-  border-bottom: 1px solid #1f1f27;
-}
-.header-blogs .header-container{
-  align-items: end;
-  justify-content: space-between;
-  border: #1f1f27;
-  width: 100%;
-  display: flex;
-  padding-bottom: 1rem;
-  box-sizing: content-box;
-}
-.mono-label{
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.1em; 
-  color: var(--text);
-  font-weight: 700; 
-  margin-bottom: 0.25rem; 
-  display: block;
-  font-family: 'JetBrains Mono', monospace;
-}
-.header-blogs .header-container div h2{
-  font-size: 1.875rem;
-  line-height: 2.25rem; 
-  font-weight: 700;
-}
-
-.card-grid {
-  display: grid;
-  grid-template-columns: repeat(1, 1fr);
-  gap: 1.5rem;
-}
-
-.articles-section {
-  max-width: 1200px;
-  padding: 2rem 0;
-  font-family: system-ui, sans-serif;
-}
-.section-header {
-  display: flex;
-  justify-content: space-between;
+  flex-wrap: wrap;
   align-items: flex-end;
-  border-bottom: 1px solid #e5e7eb;
-  padding-bottom: 1rem;
-  margin-bottom: 2rem;
+  justify-content: space-between;
+  gap: 1.5rem;
+  padding-bottom: 2.25rem;
+  border-bottom: 1px solid var(--border-strong);
 }
 
-.section-header h2 {
-  font-size: 1.8rem;
-  font-weight: 700;
-}
-
-.label {
-  font-size: 10px;
-  letter-spacing: 0.15em;
-  text-transform: uppercase;
-  font-weight: 700;
-  color: #6366f1;
-  display: block;
-  margin-bottom: 4px;
-}
-
-.icon-button {
-  border: 1px solid #e5e7eb;
-  background: var(--bg-tr);
-  padding: 8px;
-  border-radius: 8px;
-  cursor: pointer;
-}
-.articles-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 2.5rem;
-}
-
-/* Footer */
-.footer {
+.header-copy {
   display: flex;
-  justify-content: center;
-  margin: 4rem 0 2rem;
+  flex-direction: column;
+  gap: 0.45rem;
 }
 
-.load-more {
-  padding: 12px 32px;
-  border-radius: 1rem;
-  border: 1px solid #e5e7eb;
-  background: var(--bg-tr2);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.15em;
+.section-kicker {
+  font-size: 0.76rem;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
-  cursor: pointer;
-  transition: all 0.3s ease;
+  color: var(--accent);
 }
 
-.load-more:hover {
-  border-color: #6366f1;
-  color: #6366f1;
-}
-@media (min-width: 768px) {
-  .card-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
+.library-title {
+  margin: 0;
+  font-size: clamp(2.15rem, 3.8vw, 3.1rem);
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
 }
 
-@media (min-width: 1024px) {
-  .card-grid {
-    grid-template-columns: repeat(3, 1fr);
-  }
+.library-subtitle {
+  margin: 0;
+  font-size: 1rem;
+  color: var(--text-secondary);
 }
-.title {
-  font-size: 2.5rem;
-  margin-bottom: 2rem;
+
+.count-inline {
+  font-size: 0.82rem;
+  color: var(--muted);
 }
-.title span{
-  color:  var(--accent);
-}
-.new {
-  background: linear-gradient(135deg, #7aa2ff, #5f8dff);
-  border: none;
-  padding: .6rem 1.1rem;
-  border-radius: 10px;
-  font-weight: 600;
-  cursor: pointer;
-  width: max-content;
+
+/* Filter Bar */
+.filter-bar {
   display: flex;
-  justify-content: center;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
+  gap: 1.25rem;
+  padding: 1.35rem 0;
+  border-bottom: 1px solid var(--border);
 }
 
-.new.big {
-  margin-top: 1.5rem;
+.category-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.25rem;
 }
 
-.new:hover {
-  opacity: .9;
+.cat-tab {
+  position: relative;
+  min-height: 36px;
+  padding: 0.25rem 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+  white-space: nowrap;
+  transition: color 160ms var(--ease-editorial);
 }
-.loading {
-  margin-top: 4rem;
+
+.cat-tab::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1.5px;
+  background-color: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 180ms var(--ease-editorial);
+}
+
+.cat-tab:hover,
+.cat-tab.is-active {
+  color: var(--text);
+}
+
+.cat-tab.is-active {
+  font-weight: 500;
+}
+
+.cat-tab.is-active::after {
+  transform: scaleX(1);
+}
+
+.toolbar-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.search-input {
+  width: 220px;
+  min-height: 38px;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  background-color: var(--bg-elevated);
+  color: var(--text);
+  font-size: 0.8rem;
+}
+
+.search-input::placeholder {
+  color: var(--muted);
+}
+
+.search-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.view-toggle {
+  min-height: 38px;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  transition: border-color 160ms var(--ease-editorial), color 160ms var(--ease-editorial);
+}
+
+.view-toggle:hover {
+  border-color: var(--text);
+  color: var(--text);
+}
+
+.library-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.state-box {
+  padding: 5rem 1.5rem;
+  text-align: center;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 1rem;
-  opacity: 0.8;
+  gap: 0.85rem;
 }
 
-.loading p {
-  font-size: 1rem;
-  letter-spacing: .5px;
+.state-title {
+  margin: 0;
+  font-size: 1.55rem;
+  font-weight: 500;
 }
 
-/* Spinner */
-.spinner {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  border: 3px solid rgba(255,255,255,.15);
-  border-top-color: #7aa2ff;
-  animation: spin 1s linear infinite;
+.state-copy {
+  margin: 0;
+  color: var(--muted);
 }
 
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
+@media (max-width: 720px) {
+  .search-input {
+    width: 100%;
+    flex: 1;
   }
-}
-@media (max-width: 768px){
-  .title{
-    font-size:1.5rem;
-  }
-  .new{
-    display: none;
-  }
-  .container{
-    padding: 2rem 0;
-    margin-top:4rem ;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-  }
-  .grid{
-    grid-template-columns: repeat(1, 1fr);
-    gap: 1rem;
-  }
-  .grid > :nth-child(3n + 2) {
-    height: 300px;
-    width: 80vw;
-    margin: 0;
-  }
-  .grid > :nth-child(3n + 3) {
-    height: 300px;
-    width: 80vw;
-    margin: 0;
-  }
-  .grid > :nth-child(3n + 1) {
-    height: 300px;
-    width: 80vw;
-    margin: 0;
-  }
-  .articles-section {
-    max-width: 80vw;
-    padding: 2rem 0;
-    font-family: system-ui, sans-serif;
+
+  .toolbar-right {
+    width: 100%;
   }
 }
 </style>
